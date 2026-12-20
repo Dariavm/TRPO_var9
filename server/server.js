@@ -1,9 +1,10 @@
 const express = require('express');
+const { rateLimitMiddleware } = require('./middlewares/rateLimit.middleware');
+const { forbiddenMiddleware } = require('./middlewares/forbidden.middleware');
 
 const app = express();
 const PORT = 3000;
 
-// Позволяет серверу принимать данные в формате JSON
 app.use(express.json());
 
 // Обработка ошибок при неправильном JSON
@@ -16,51 +17,46 @@ app.use((err, req, res, next) => {
       }
     });
   }
-
   next(err);
 });
 
+// Заполнение req.auth по заголовку X-User-Id
+app.use((req, res, next) => {
+  const uid = req.headers['x-user-id'];
+  if (uid === '11111111-1111-4111-8111-111111111101') {
+    req.auth = { role: 'ADMIN', emailConfirmed: true, isBlocked: false };
+  } else if (uid === '22222222-2222-4222-8222-222222222201') {
+    req.auth = { role: 'OPERATOR', emailConfirmed: true, isBlocked: false };
+  } else if (uid === '44444444-4444-4444-8444-444444444401') {
+    req.auth = { role: 'USER', emailConfirmed: true, isBlocked: false };
+  } else {
+    req.auth = { role: null, emailConfirmed: false, isBlocked: false };
+  }
+  next();
+});
+
+// 429 TOO MANY REQUESTS — глобально на /api/v1
+// Для быстрой демонстрации можно временно поставить max: 5
+app.use('/api/v1', rateLimitMiddleware({ windowMs: 60_000, max: 100 }));
+
 // Функция быстрой сортировки строк (QuickSort)
 function quickSortStrings(arr) {
-  if (arr.length <= 1) {
-    return arr;
-  }
-
-  // Выбираем опорный элемент
+  if (arr.length <= 1) return arr;
   const pivot = arr[Math.floor(arr.length / 2)];
-
-  const left = [];
-  const middle = [];
-  const right = [];
-
-  // Распределяем элементы относительно опорного
+  const left = [], middle = [], right = [];
   for (const item of arr) {
-    const cmp = item.localeCompare(pivot, 'ru', {
-      sensitivity: 'variant'
-    });
-
-    if (cmp < 0) {
-      left.push(item);
-    } else if (cmp > 0) {
-      right.push(item);
-    } else {
-      middle.push(item);
-    }
+    const cmp = item.localeCompare(pivot, 'ru', { sensitivity: 'variant' });
+    if (cmp < 0) left.push(item);
+    else if (cmp > 0) right.push(item);
+    else middle.push(item);
   }
-
-  // Рекурсивно сортируем части и объединяем результат
-  return [
-    ...quickSortStrings(left),
-    ...middle,
-    ...quickSortStrings(right)
-  ];
+  return [...quickSortStrings(left), ...middle, ...quickSortStrings(right)];
 }
 
-// Endpoint для сортировки массива строк
+// Endpoint из Лаб. №3
 app.post('/api/v1/sort-strings', (req, res) => {
   const { items } = req.body || {};
 
-  // Проверяем наличие массива
   if (!Array.isArray(items)) {
     return res.status(400).json({
       error: {
@@ -69,18 +65,11 @@ app.post('/api/v1/sort-strings', (req, res) => {
       }
     });
   }
-
-  // Проверяем, что массив не пустой
   if (items.length === 0) {
     return res.status(400).json({
-      error: {
-        code: 'EMPTY_ARRAY',
-        message: 'Передан пустой массив строк'
-      }
+      error: { code: 'EMPTY_ARRAY', message: 'Передан пустой массив строк' }
     });
   }
-
-  // Проверяем максимальное количество элементов
   if (items.length > 10000) {
     return res.status(400).json({
       error: {
@@ -91,8 +80,6 @@ app.post('/api/v1/sort-strings', (req, res) => {
   }
 
   const normalized = [];
-
-  // Проверяем каждый элемент массива
   for (let i = 0; i < items.length; i++) {
     if (typeof items[i] !== 'string') {
       return res.status(400).json({
@@ -102,9 +89,7 @@ app.post('/api/v1/sort-strings', (req, res) => {
         }
       });
     }
-
     const trimmed = items[i].trim();
-
     if (trimmed.length === 0) {
       return res.status(400).json({
         error: {
@@ -113,28 +98,53 @@ app.post('/api/v1/sort-strings', (req, res) => {
         }
       });
     }
-
     normalized.push(trimmed);
   }
 
-  // Сортируем массив
   const sorted = quickSortStrings(normalized);
-
-  // Выводим результат в консоль сервера
   console.log('[Сервер] Исходный массив:', normalized);
   console.log('[Сервер] Отсортированный массив:', sorted);
 
-  // Отправляем результат клиенту
   return res.status(200).json({
-    data: {
-      algorithm: 'QuickSort',
-      count: sorted.length,
-      sorted: sorted
-    }
+    data: { algorithm: 'QuickSort', count: sorted.length, sorted }
   });
 });
 
-// Запускаем сервер
+// Демонстрационные endpoint-ы для 403 FORBIDDEN
+
+// Только ADMIN
+app.get(
+  '/api/v1/admin/stats',
+  forbiddenMiddleware({ requireRole: 'ADMIN' }),
+  (req, res) => {
+    res.status(200).json({
+      data: { message: 'Статистика доступна только администратору', role: req.auth.role }
+    });
+  }
+);
+
+// Только OPERATOR
+app.get(
+  '/api/v1/operator/orders',
+  forbiddenMiddleware({ requireRole: 'OPERATOR' }),
+  (req, res) => {
+    res.status(200).json({
+      data: { message: 'Список заказов доступен оператору', role: req.auth.role }
+    });
+  }
+);
+
+// Требует подтверждённый email
+app.get(
+  '/api/v1/account/secure',
+  forbiddenMiddleware({ requireConfirmed: true }),
+  (req, res) => {
+    res.status(200).json({
+      data: { message: 'Доступ к защищённому профилю разрешён', role: req.auth.role }
+    });
+  }
+);
+
 app.listen(PORT, () => {
   console.log(`Сервер запущен: http://localhost:${PORT}`);
 });

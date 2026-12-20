@@ -1,0 +1,116 @@
+openapi: 3.0.3
+info:
+  title: TRPO var9 — REST API
+  version: 1.0.0
+  description: >
+    Серверное ПО для сортировки массива строк (вариант 9) с middleware
+    403 FORBIDDEN и 429 TOO MANY REQUESTS.
+servers:
+  - url: http://localhost:3000/api/v1
+
+components:
+  securitySchemes:
+    UserIdHeader:
+      type: apiKey
+      in: header
+      name: X-User-Id
+
+  schemas:
+    Error:
+      type: object
+      properties:
+        error:
+          type: object
+          properties:
+            code: { type: string }
+            message: { type: string }
+
+  responses:
+    BadRequest:
+      description: Ошибка валидации
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Forbidden:
+      description: Доступ запрещён (403 FORBIDDEN)
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    TooManyRequests:
+      description: Превышен лимит запросов (429 TOO MANY REQUESTS)
+      headers:
+        Retry-After:
+          schema: { type: integer }
+        X-RateLimit-Limit:
+          schema: { type: integer }
+        X-RateLimit-Remaining:
+          schema: { type: integer }
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+
+paths:
+  /sort-strings:
+    post:
+      summary: Сортировка массива строк (QuickSort)
+      tags: [Sort]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [items]
+              properties:
+                items:
+                  type: array
+                  items: { type: string }
+                  example: ["Молоко", "Батон", "Яблоки", "Кефир"]
+      responses:
+        '200':
+          description: Отсортированный массив
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      algorithm: { type: string }
+                      count: { type: integer }
+                      sorted:
+                        type: array
+                        items: { type: string }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+
+  /admin/stats:
+    get:
+      summary: Статистика (только ADMIN)
+      tags: [Admin]
+      security: [{ UserIdHeader: [] }]
+      responses:
+        '200': { description: Данные статистики }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+
+  /operator/orders:
+    get:
+      summary: Список заказов (только OPERATOR)
+      tags: [Operator]
+      security: [{ UserIdHeader: [] }]
+      responses:
+        '200': { description: Список заказов }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+
+  /account/secure:
+    get:
+      summary: Защищённый профиль (требует подтверждённый email)
+      tags: [Account]
+      security: [{ UserIdHeader: [] }]
+      responses:
+        '200': { description: Данные профиля }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
