@@ -1,9 +1,12 @@
 const express = require('express');
+const swaggerUi = require('swagger-ui-express');
+const YAML = require('yamljs');
+const swaggerDocument = YAML.load('../openapi.yaml');
 const { rateLimitMiddleware } = require('./middlewares/rateLimit.middleware');
 const { forbiddenMiddleware } = require('./middlewares/forbidden.middleware');
 
 const app = express();
-const PORT = 3000;
+const PORT = process.env.PORT || 3000;
 
 app.use(express.json());
 
@@ -145,6 +148,8 @@ app.get(
   }
 );
 
-app.listen(PORT, () => {
+app.use('/api-docs', swaggerUi.serve, swaggerUi.setup(swaggerDocument));
+
+app.listen(PORT, '0.0.0.0', () => {
   console.log(`Сервер запущен: http://localhost:${PORT}`);
 });
